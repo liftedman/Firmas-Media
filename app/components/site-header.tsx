@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 const navItems = [
   { href: "#services", label: "Services" },
@@ -15,6 +16,7 @@ export function SiteHeader() {
   const menuId = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     function handleResize() {
@@ -29,16 +31,37 @@ export function SiteHeader() {
   }, []);
 
   useEffect(() => {
-    buttonRef.current?.setAttribute("aria-expanded", isOpen ? "true" : "false");
-    menuRef.current?.setAttribute("aria-hidden", isOpen ? "false" : "true");
+    setMounted(true);
+    return () => setMounted(false);
+  }, []);
+
+  useEffect(() => {
+    // keep DOM attributes in sync for accessibility
+    if (buttonRef.current) buttonRef.current.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    if (menuRef.current) menuRef.current.setAttribute("aria-hidden", isOpen ? "false" : "true");
   }, [isOpen]);
 
   useEffect(() => {
-    document.body.style.overflow = isOpen ? "hidden" : "";
-    return () => {
-      document.body.style.overflow = "";
-    };
+    // Fallback: apply inline styles to ensure the menu becomes visible when toggled
+    const el = menuRef.current;
+    if (!el) return;
+    if (isOpen) {
+      el.style.display = "block";
+      el.style.visibility = "visible";
+      el.style.opacity = "1";
+      el.style.transform = "translateY(0)";
+      el.style.pointerEvents = "auto";
+    } else {
+      el.style.display = "";
+      el.style.visibility = "hidden";
+      el.style.opacity = "0";
+      el.style.transform = "translateY(-6px)";
+      el.style.pointerEvents = "none";
+    }
   }, [isOpen]);
+
+  // Do not lock body scroll when mobile menu opens — allow page to scroll behind the overlay
+  // (Removed body overflow lock to keep background scrollable per design requirement.)
 
   return (
     <header className="site-header">
@@ -63,10 +86,12 @@ export function SiteHeader() {
             ref={buttonRef}
             type="button"
             className="menu-button"
-            aria-expanded="false"
             aria-controls={menuId}
             aria-label={isOpen ? "Close navigation menu" : "Open navigation menu"}
-            onClick={() => setIsOpen((open) => !open)}
+            onClick={() => {
+              console.log('menu-toggle', isOpen ? 'closing' : 'opening');
+              setIsOpen((open) => !open);
+            }}
           >
             <span />
             <span />
@@ -75,23 +100,27 @@ export function SiteHeader() {
         </div>
       </div>
 
-      <div
-        ref={menuRef}
-        id={menuId}
-        className={`mobile-menu${isOpen ? " open" : ""}`}
-        aria-hidden="true"
-      >
-        <nav className="mobile-nav" aria-label="Mobile">
-          {navItems.map((item) => (
-            <a key={item.href} href={item.href} onClick={() => setIsOpen(false)}>
-              {item.label}
-            </a>
-          ))}
-          <a href="#contact" className="button primary mobile-cta" onClick={() => setIsOpen(false)}>
-            Start a Project
-          </a>
-        </nav>
-      </div>
+      {/* Mobile menu is rendered via a portal into document.body so it isn't affected by header stacking contexts */}
+      {mounted &&
+        createPortal(
+          <div
+            ref={menuRef}
+            id={menuId}
+            className={`mobile-menu${isOpen ? " open" : ""}`}
+          >
+            <nav className="mobile-nav" aria-label="Mobile">
+              {navItems.map((item) => (
+                <a key={item.href} href={item.href} onClick={() => setIsOpen(false)}>
+                  {item.label}
+                </a>
+              ))}
+              <a href="#contact" className="button primary mobile-cta" onClick={() => setIsOpen(false)}>
+                Start a Project
+              </a>
+            </nav>
+          </div>,
+          document.body
+        )}
     </header>
   );
 }
